@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mi-rutina-v1';
+const CACHE_NAME = 'mi-rutina-v2';
 
 const PRECACHE_ASSETS = [
   './',
