@@ -1,3 +1,4 @@
+
 import {
   bootstrapAppData,
   getHistoryRecords,
@@ -26,6 +27,8 @@ import {
 } from './routine.js';
 
 const appState = {
+  isReady: false,
+  rolloverPromise: null,
   tasks: [],
   dailyState: { activeDate: '', completions: {} },
   historyRecords: [],
@@ -158,32 +161,46 @@ async function syncTodayHistory() {
 }
 
 async function checkMidnightRollover() {
-  const now = new Date();
-  const historyMap = new Map(appState.historyRecords.map((r) => [r.date, r]));
-  const rollover = applyDailyRollover(
-    appState.dailyState,
-    appState.tasks,
-    historyMap,
-    now
-  );
+  if (!appState.isReady) return;
+  if (appState.rolloverPromise) return appState.rolloverPromise;
 
-  if (rollover.archivedRecord) {
-    await saveHistoryRecord(rollover.archivedRecord);
-  }
-  if (rollover.didReset || rollover.nextDailyState.activeDate !== appState.dailyState.activeDate) {
-    appState.dailyState = rollover.nextDailyState;
-    await saveDailyState(appState.dailyState);
-    appState.historyRecords = await getHistoryRecords();
-    render();
-    showToast('Nuevo día en Bogotá: tus tareas están listas.');
-  } else {
-    el.bogotaDateLabel.textContent = formatBogotaDisplayDate(now);
-    el.resetCountdownLabel.textContent = formatCountdownText(
-      getMsUntilBogotaMidnight(now)
+  appState.rolloverPromise = (async () => {
+    const now = new Date();
+    const historyMap = new Map(appState.historyRecords.map((r) => [r.date, r]));
+    const rollover = applyDailyRollover(
+      appState.dailyState,
+      appState.tasks,
+      historyMap,
+      now
     );
-  }
 
-  scheduleNextMidnightCheck();
+    if (rollover.archivedRecord) {
+      await saveHistoryRecord(rollover.archivedRecord);
+    }
+    if (
+      rollover.didReset ||
+      rollover.nextDailyState.activeDate !== appState.dailyState.activeDate
+    ) {
+      appState.dailyState = rollover.nextDailyState;
+      await saveDailyState(appState.dailyState);
+      appState.historyRecords = await getHistoryRecords();
+      render();
+      showToast('Nuevo día en Bogotá: tus tareas están listas.');
+    } else {
+      el.bogotaDateLabel.textContent = formatBogotaDisplayDate(now);
+      el.resetCountdownLabel.textContent = formatCountdownText(
+        getMsUntilBogotaMidnight(now)
+      );
+    }
+
+    scheduleNextMidnightCheck();
+  })();
+
+  try {
+    await appState.rolloverPromise;
+  } finally {
+    appState.rolloverPromise = null;
+  }
 }
 
 function scheduleNextMidnightCheck() {
@@ -679,19 +696,6 @@ function bindEvents() {
     el.comebackBanner.classList.add('hidden');
   });
 
-  // Verificación al volver a la app desde segundo plano o cambiar pestaña
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      checkMidnightRollover().catch(console.error);
-    }
-  });
-  window.addEventListener('focus', () => {
-    checkMidnightRollover().catch(console.error);
-  });
-  window.addEventListener('pageshow', () => {
-    checkMidnightRollover().catch(console.error);
-  });
-
   // Instalación PWA
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
@@ -716,9 +720,28 @@ function bindEvents() {
   });
 }
 
+function bindLifecycleEvents() {
+  // Verificación al volver a la app desde segundo plano o cambiar pestaña
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      checkMidnightRollover().catch(console.error);
+    }
+  });
+  window.addEventListener('focus', () => {
+    checkMidnightRollover().catch(console.error);
+  });
+  window.addEventListener('pageshow', () => {
+    checkMidnightRollover().catch(console.error);
+  });
+}
+
 async function init() {
   registerServiceWorker();
   bindEvents();
+
+  if (navigator.storage && typeof navigator.storage.persist === 'function') {
+    navigator.storage.persist().catch(() => {});
+  }
 
   const data = await bootstrapAppData(new Date());
   appState.tasks = data.tasks;
@@ -726,9 +749,11 @@ async function init() {
   appState.historyRecords = data.historyRecords;
   appState.meta = data.meta;
   appState.soundEnabled = data.meta.soundEnabled !== false;
+  appState.isReady = true;
 
   await syncTodayHistory();
   render();
+  bindLifecycleEvents();
   scheduleNextMidnightCheck();
 }
 
