@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#090D16" />
+    <meta
+      name="description"
+      content="Mi Rutina: cumple tus tareas diarias en orden con verificación por foto, racha e historial sin conexión."
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="apple-mobile-web-app-title" content="Mi Rutina" />
+
+    <title>Mi Rutina</title>
+
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+
+    <div class="app-shell">
+      <header class="top-bar">
+        <div class="brand">
+          <div class="brand-logo" aria-hidden="true">✓</div>
+          <div>
+            <h1 class="brand-title">Mi Rutina</h1>
+            <p id="bogota-date-label" class="brand-subtitle">Cargando fecha...</p>
+          </div>
+        </div>
+
+        <div class="top-actions">
+          <button
+            id="install-btn"
+            class="icon-pill accent-pill hidden"
+            type="button"
+            aria-label="Instalar aplicación"
+          >
+            <span>Instalar</span>
+          </button>
+
+          <button
+            id="streak-btn"
+            class="streak-pill"
+            type="button"
+            aria-label="Ver historial y racha"
+          >
+            <span aria-hidden="true">🔥</span>
+            <span id="header-streak-count">0</span>
+          </button>
+
+          <button
+            id="sound-toggle-btn"
+            class="icon-btn"
+            type="button"
+            aria-label="Activar o silenciar sonidos"
+            title="Sonido"
+          >
+            🔊
+          </button>
+
+          <button
+            id="history-btn"
+            class="icon-btn"
+            type="button"
+            aria-label="Abrir historial"
+            title="Historial"
+          >
+            📊
+          </button>
+        </div>
+      </header>
+
+      <main class="main-content">
+        <!-- Barra de progreso -->
+        <section class="progress-card" aria-label="Progreso diario">
+          <div class="progress-header">
+            <span id="progress-text" class="progress-label">0 de 0 tareas</span>
+            <span id="progress-percent" class="progress-percent">0%</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar-role">
+            <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+          </div>
+          <p id="reset-countdown-label" class="reset-hint">
+            Reinicio diario a medianoche (Bogotá)
+          </p>
+        </section>
+
+        <!-- Mensaje amable al retomar después de fallar un día -->
+        <section
+          id="comeback-banner"
+          class="comeback-card hidden"
+          aria-live="polite"
+        >
+          <div class="comeback-content">
+            <span class="comeback-emoji" aria-hidden="true">🌱</span>
+            <div>
+              <h2 id="comeback-title" class="comeback-title"></h2>
+              <p id="comeback-body" class="comeback-body"></p>
+            </div>
+          </div>
+          <button id="comeback-dismiss-btn" class="comeback-btn" type="button">
+            ¡Vamos a darle!
+          </button>
+        </section>
+
+        <!-- Tarjeta grande de tarea actual -->
+        <section id="hero-section" class="hero-card" aria-live="polite">
+          <!-- Renderizado dinámico -->
+        </section>
+
+        <!-- Lista ordenada de tareas -->
+        <section class="tasks-section">
+          <div class="section-header">
+            <div>
+              <h2 class="section-title">Tu rutina en orden</h2>
+              <p class="section-subtitle">
+                Completa cada paso con su foto para desbloquear el siguiente
+              </p>
+            </div>
+            <button id="add-task-btn" class="btn-new-task" type="button">
+              + Nueva tarea
+            </button>
+          </div>
+
+          <ol id="task-list" class="task-list"></ol>
+        </section>
+      </main>
+    </div>
+
+    <!-- Inputs ocultos para cámara y galería -->
+    <input
+      id="camera-input"
+      type="file"
+      accept="image/*"
+      capture="environment"
+      class="sr-only"
+    />
+    <input
+      id="gallery-input"
+      type="file"
+      accept="image/*"
+      class="sr-only"
+    />
+
+    <!-- Toast de felicitación -->
+    <div id="praise-toast" class="praise-toast hidden" role="status" aria-live="polite">
+      <span class="praise-icon" aria-hidden="true">🎉</span>
+      <span id="praise-toast-text"></span>
+    </div>
+
+    <!-- Modal Agregar / Editar tarea -->
+    <div id="task-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="task-modal-title">
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h2 id="task-modal-title" class="modal-title">Nueva tarea</h2>
+          <button id="task-modal-close" class="icon-btn" type="button" aria-label="Cerrar">✕</button>
+        </div>
+        <form id="task-form" class="modal-form">
+          <label class="field-label" for="task-title-input">Nombre de la tarea</label>
+          <input
+            id="task-title-input"
+            class="text-input"
+            type="text"
+            maxlength="80"
+            placeholder="Ej. Tender la cama"
+            required
+          />
+
+          <label class="field-label" for="task-hint-input">
+            Indicación para la foto <span class="optional-tag">(opcional)</span>
+          </label>
+          <input
+            id="task-hint-input"
+            class="text-input"
+            type="text"
+            maxlength="120"
+            placeholder="Ej. Foto del baño o la toalla"
+          />
+
+          <div class="modal-actions">
+            <button id="task-cancel-btn" class="btn-secondary" type="button">
+              Cancelar
+            </button>
+            <button id="task-save-btn" class="btn-primary" type="submit">
+              Guardar
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Modal Confirmar Eliminación -->
+    <div id="delete-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h2 id="delete-modal-title" class="modal-title">Eliminar tarea</h2>
+          <button id="delete-modal-close" class="icon-btn" type="button" aria-label="Cerrar">✕</button>
+        </div>
+        <p id="delete-modal-message" class="modal-message"></p>
+        <div class="modal-actions">
+          <button id="delete-cancel-btn" class="btn-secondary" type="button">
+            Cancelar
+          </button>
+          <button id="delete-confirm-btn" class="btn-danger" type="button">
+            Sí, eliminar
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Vista de Foto -->
+    <div id="photo-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="photo-modal-title">
+      <div class="modal-sheet photo-sheet">
+        <div class="modal-header">
+          <div>
+            <h2 id="photo-modal-title" class="modal-title">Evidencia</h2>
+            <p id="photo-modal-time" class="modal-subtitle"></p>
+          </div>
+          <button id="photo-modal-close" class="icon-btn" type="button" aria-label="Cerrar">✕</button>
+        </div>
+        <img id="photo-modal-img" class="photo-preview-large" alt="Evidencia de tarea completada" />
+      </div>
+    </div>
+
+    <!-- Modal Historial y Racha -->
+    <div id="history-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="history-modal-title">
+      <div class="modal-sheet history-sheet">
+        <div class="modal-header">
+          <div>
+            <h2 id="history-modal-title" class="modal-title">Historial y Racha</h2>
+            <p class="modal-subtitle">Solo se guarda el cumplimiento diario, sin fotos</p>
+          </div>
+          <button id="history-modal-close" class="icon-btn" type="button" aria-label="Cerrar">✕</button>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-box accent-stat">
+            <span class="stat-emoji" aria-hidden="true">🔥</span>
+            <strong id="stat-current-streak" class="stat-value">0</strong>
+            <span class="stat-label">Racha actual</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-emoji" aria-hidden="true">🏆</span>
+            <strong id="stat-best-streak" class="stat-value">0</strong>
+            <span class="stat-label">Mejor racha</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-emoji" aria-hidden="true">✅</span>
+            <strong id="stat-total-days" class="stat-value">0</strong>
+            <span class="stat-label">Días completos</span>
+          </div>
+        </div>
+
+        <h3 class="history-list-heading">Últimos días</h3>
+        <div id="history-list" class="history-list"></div>
+      </div>
+    </div>
+
+    <!-- Celebración a pantalla completa al completar todo -->
+    <div
+      id="celebration-overlay"
+      class="celebration-overlay hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="celebration-title"
+    >
+      <div class="celebration-card">
+        <div class="celebration-badge" aria-hidden="true">🏆</div>
+        <p class="celebration-kicker">¡MISIÓN CUMPLIDA!</p>
+        <h2 id="celebration-title" class="celebration-title">
+          ¡Completaste toda tu rutina de hoy!
+        </h2>
+        <p id="celebration-subtitle" class="celebration-subtitle"></p>
+
+        <div class="celebration-streak-pill">
+          <span aria-hidden="true">🔥</span>
+          <span id="celebration-streak-text">Racha: 1 día</span>
+        </div>
+
+        <button id="celebration-close-btn" class="btn-primary celebration-btn" type="button">
+          ¡Genial, seguir!
+        </button>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

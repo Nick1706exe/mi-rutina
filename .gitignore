@@ -1,0 +1,14 @@
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Temporales y dependencias
+node_modules/
+_site/
+dist/
+*.log
+.env
+.env.*
